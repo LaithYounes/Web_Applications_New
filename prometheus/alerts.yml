@@ -1,0 +1,62 @@
+groups:
+  - name: rabbitmq_alerts
+    rules:
+      - alert: RabbitMQQueueBacklog
+        expr: rabbitmq_detailed_queue_messages_ready{queue="orders.email", vhost="ecommerce"} > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Order email queue is building up"
+          description: "The orders.email queue has more than 10 ready messages for over 2 minutes."
+
+      - alert: RabbitMQDeadLetterQueueNotEmpty
+        expr: rabbitmq_detailed_queue_messages_ready{queue="orders.email.dlq", vhost="ecommerce"} > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dead letter queue contains messages"
+          description: "The orders.email.dlq queue contains messages that need investigation."
+
+  - name: laravel_availability_alerts
+    rules:
+      - alert: LaravelReplicaUnavailable
+        expr: count(up{job="laravel"} == 1) < 3
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Laravel replica is unavailable"
+          description: "Prometheus can see fewer than 3 healthy Laravel targets."
+      - alert: LaravelSpecificReplicaDown
+        expr: up{job="laravel"} == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Laravel replica {{ $labels.replica }} is unavailable"
+          description: "Prometheus cannot scrape {{ $labels.instance }} ({{ $labels.replica }})."
+      - alert: LaravelServiceDown
+        expr: (sum(up{job="laravel"}) == 0) or absent(up{job="laravel"})
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Laravel service is down"
+          description: "Prometheus cannot find any Laravel targets."
+  - name: laravel_error_alerts
+    rules:
+      - alert: LaravelHighErrorRate
+        expr: |
+          (
+            sum(rate(laravel_http_errors_total[5m]))
+            /
+            clamp_min(sum(rate(laravel_http_requests_total[5m])), 1e-9)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Laravel HTTP error rate is high"
+          description: "More than 5% of Laravel HTTP requests have returned errors for over 2 minutes."

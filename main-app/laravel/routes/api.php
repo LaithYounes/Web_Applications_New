@@ -1,7 +1,10 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Modules\Monitoring\Controllers\MetricsController;
 
+
+Route::get('/metrics', MetricsController::class);
 Route::prefix('v1')->group(function () {
 
     Route::get('/health', function () {

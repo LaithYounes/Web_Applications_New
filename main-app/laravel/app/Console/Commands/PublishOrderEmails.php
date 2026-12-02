@@ -51,6 +51,8 @@ class PublishOrderEmails extends Command
                                     'email' => $entry->recipient_email,
                                 ],
                                 messageId: $entry->message_id,
+                                    correlationId: $entry->correlation_id,
+
                             );
                         } catch (Throwable $exception) {
                             $database->table('order_email_outbox')

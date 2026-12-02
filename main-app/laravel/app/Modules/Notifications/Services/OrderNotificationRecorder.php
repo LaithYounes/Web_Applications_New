@@ -63,8 +63,15 @@ class OrderNotificationRecorder
 
                 $now = now();
 
+$correlationId = request()->attributes->get('correlation_id');
+
+if (! is_string($correlationId)) {
+    $correlationId = (string) Str::uuid();
+}
+
                 $connection->table('order_email_outbox')->insert([
                     'message_id' => (string) Str::uuid(),
+                    'correlation_id' => $correlationId,
                     'event_id' => $event->id,
                     'order_id' => $order->id,
                     'recipient_email' => $user->email,

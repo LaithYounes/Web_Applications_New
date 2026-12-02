@@ -8,7 +8,7 @@ use RuntimeException;
 
 class RabbitMqPublisher
 {
-    public function publish(string $queue,array $payload,string $messageId,): void {
+    public function publish(string $queue,array $payload,string $messageId,?string $correlationId = null,): void {
         $body = json_encode($payload, JSON_THROW_ON_ERROR);
 
         $connection = new AMQPStreamConnection(
@@ -48,11 +48,17 @@ class RabbitMqPublisher
                 },
             );
 
-            $message = new AMQPMessage($body, [
-                'content_type' => 'application/json',
-                'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
-                'message_id' => $messageId,
-            ]);
+            $properties = [
+    'content_type' => 'application/json',
+    'delivery_mode' => AMQPMessage::DELIVERY_MODE_PERSISTENT,
+    'message_id' => $messageId,
+];
+
+if ($correlationId !== null) {
+    $properties['correlation_id'] = $correlationId;
+}
+
+$message = new AMQPMessage($body, $properties);
 
             $channel->basic_publish(
                 msg: $message,

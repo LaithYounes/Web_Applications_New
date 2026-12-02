@@ -20,3 +20,8 @@ spring:
   grpc:
     server:
       port: 9090
+
+logging:
+  structured:
+    format:
+      console: logstash     

@@ -46,8 +46,8 @@ class InventoryGrpcClient
             $client = $this->client();
             $options = ['timeout' => config('services.inventory.timeout')];
             $call = $initialize
-                ? $client->InitializeStock($request, [], $options)
-                : $client->AddStock($request, [], $options);
+                ? $client->InitializeStock($request, $this->correlationMetadata(), $options)
+                : $client->AddStock($request, $this->correlationMetadata(), $options);
             [$response, $status] = $call->wait();
 
             $this->checkStatus($status);
@@ -86,7 +86,7 @@ class InventoryGrpcClient
 
         try {
             [$response, $status] = $this->client()
-                ->ReserveStock($request, [], [
+                ->ReserveStock($request, $this->correlationMetadata(), [
                     'timeout' => config('services.inventory.timeout'),
                 ])
                 ->wait();
@@ -116,7 +116,7 @@ class InventoryGrpcClient
 
         try {
             [$response, $status] = $this->client()
-                ->ReleaseStock($request, [], [
+                ->ReleaseStock($request, $this->correlationMetadata(), [
                     'timeout' => config('services.inventory.timeout'),
                 ])
                 ->wait();
@@ -146,7 +146,7 @@ class InventoryGrpcClient
 
     try {
         [$response, $status] = $this->client()
-            ->GetStock($request, [], [
+            ->GetStock($request, $this->correlationMetadata(), [
                 'timeout' => config('services.inventory.timeout'),
             ])
             ->wait();
@@ -187,7 +187,7 @@ public function commitReservation(string $reservationId): void
 
     try {
         [$response, $status] = $this->client()
-            ->CommitReservation($request, [], [
+            ->CommitReservation($request, $this->correlationMetadata(), [
                 'timeout' => config('services.inventory.timeout'),
             ])
             ->wait();
@@ -208,5 +208,18 @@ public function commitReservation(string $reservationId): void
             $exception
         );
     }
+}
+
+private function correlationMetadata(): array
+{
+    $correlationId = request()->attributes->get('correlation_id');
+
+    if (!is_string($correlationId)) {
+        return [];
+    }
+
+    return [
+        'x-correlation-id' => [$correlationId],
+    ];
 }
 }

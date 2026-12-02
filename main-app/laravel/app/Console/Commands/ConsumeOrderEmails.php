@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Modules\Notifications\Services\OrderEmailProcessor;
 use App\Modules\Notifications\Services\RabbitMqPublisher;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use JsonException;
 use PhpAmqpLib\Connection\AMQPStreamConnection;
@@ -76,16 +78,30 @@ class ConsumeOrderEmails extends Command
                                 );
 
                                 if (! is_array($payload)) {
-                                    throw new InvalidArgumentException('Expected a JSON object.');
+                                    throw new InvalidArgumentException(
+                                        'Expected a JSON object.',
+                                    );
                                 }
 
                                 $messageId = $message->has('message_id')
                                     ? (string) $message->get('message_id')
                                     : '';
 
-                                $action = $processor->process($payload, $messageId);
+                                $correlationId = $message->has('correlation_id')
+                                    ? (string) $message->get('correlation_id')
+                                    : (string) Str::uuid();
+
+                                Log::withContext([
+                                    'correlation_id' => $correlationId,
+                                ]);
+
+                                $action = $processor->process(
+                                    $payload,
+                                    $messageId,
+                                );
                             } catch (JsonException|InvalidArgumentException $exception) {
-                                $this->warn('Invalid message rejected: '.$exception->getMessage());
+                               $this->warn('Invalid email message rejected.');
+
                                 $message->reject(false);
 
                                 return;
@@ -96,27 +112,45 @@ class ConsumeOrderEmails extends Command
                                     queue: (string) config('rabbitmq.email_retry_queue'),
                                     payload: $payload,
                                     messageId: $messageId,
+                                    correlationId: $correlationId,
                                 );
 
                                 $message->ack();
-                                $this->warn("Retry scheduled for order #{$payload['order_id']}.");
+
+                                $this->warn(
+                                    "Retry scheduled for order #{$payload['order_id']}.",
+                                );
                             } elseif ($action === 'reject') {
                                 $message->reject(false);
-                                $this->warn("DLQ routing requested for order #{$payload['order_id']}.");
+
+                                $this->warn(
+                                    "DLQ routing requested for order #{$payload['order_id']}.",
+                                );
                             } elseif ($action === 'ack') {
-                                $message->ack();
-                                $this->info("Email task acknowledged for order #{$payload['order_id']}.");
-                            } else {
-                                throw new RuntimeException('Unknown email processing action.');
+    $message->ack();
+
+    Log::info('Order email task acknowledged', [
+        'message_id' => $messageId,
+        'order_id' => $payload['order_id'],
+        'action' => 'ack',
+    ]);
+
+    $this->info(
+        "Email task acknowledged for order #{$payload['order_id']}.",
+    );
+} else {
+                                throw new RuntimeException(
+                                    'Unknown email processing action.',
+                                );
                             }
                         } catch (Throwable $exception) {
-                            // Do not confuse a publishing timeout with an idle consumer timeout.
                             throw new RuntimeException(
                                 'Email task interrupted: '.$exception->getMessage(),
                                 0,
                                 $exception,
                             );
                         } finally {
+                            Log::withoutContext();
                             pcntl_alarm(0);
                         }
                     },
@@ -139,7 +173,7 @@ class ConsumeOrderEmails extends Command
 
             return self::SUCCESS;
         } catch (Throwable $exception) {
-            $this->error('Email worker stopped: '.$exception->getMessage());
+           $this->error('Email worker stopped due to an internal error.');
 
             return self::FAILURE;
         }

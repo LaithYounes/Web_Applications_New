@@ -1,0 +1,40 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+
+rule_files:
+  - "/etc/prometheus/alerts.yml"
+
+  
+scrape_configs:
+  - job_name: "laravel"
+    metrics_path: /api/metrics
+    static_configs:
+      - targets:
+          - "ecommerce2026-app-1:8000"
+        labels:
+          replica: "app-1"
+      - targets:
+          - "ecommerce2026-app-2:8000"
+        labels:
+          replica: "app-2"
+      - targets:
+          - "ecommerce2026-app-3:8000"
+        labels:
+          replica: "app-3"
+  
+  - job_name: "rabbitmq"
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - "rabbitmq:15692"
+
+  - job_name: "rabbitmq-queues"
+    metrics_path: /metrics/detailed
+    params:
+      family:
+        - queue_coarse_metrics
+    static_configs:
+      - targets:
+          - "rabbitmq:15692"

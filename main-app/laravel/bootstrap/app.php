@@ -14,7 +14,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use App\Http\Middleware\SecurityHeaders;
 use App\Modules\Inventory\Exceptions\InventoryRejectedException;
 use App\Modules\Inventory\Exceptions\InventoryServiceException;
-
+use App\Http\Middleware\CorrelationId;
+use App\Http\Middleware\PrometheusMetricsMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -44,9 +45,11 @@ return Application::configure(basePath: dirname(__DIR__))
     $middleware->alias([
         'role' => EnsureUserHasRole::class,
     ]);
-    $middleware->append(
-        SecurityHeaders::class
-    );
+   $middleware->append([
+    CorrelationId::class,
+    PrometheusMetricsMiddleware::class,
+    SecurityHeaders::class,
+]);
     $middleware->prependToPriorityList(AuthenticatesRequests::class, BrowserSession::class);
 })
 
