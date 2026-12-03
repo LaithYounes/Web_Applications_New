@@ -1,105 +1,118 @@
 #Requires -Version 5.1
-# Run with: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/update.Tests.ps1
-# Each case runs the real updater in Windows PowerShell against mocked commands
-# in a disposable checkout. No application containers or databases are changed.
+# Real Git and Compose config, with all Docker runtime operations mocked.
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('ecommerce-updater-tests-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $testRoot | Out-Null
-
-$harness = @'
-param([string]$Scenario)
-$ErrorActionPreference = 'Stop'
-$global:scenario = $Scenario
-$global:commands = [System.Collections.Generic.List[string]]::new()
-$global:LASTEXITCODE = 0
-function global:git {
-    $command = 'git ' + ($args -join ' ')
-    $global:commands.Add($command)
-    $global:LASTEXITCODE = 0
-    if ($command -like 'git status*' -and $global:scenario -eq 'dirty') { ' M local.php' }
-    if (($command -eq 'git fetch' -and $global:scenario -eq 'fetch-failure') -or
-        ($command -like 'git merge-base*' -and $global:scenario -eq 'diverged') -or
-        ($command -eq 'git pull --ff-only' -and $global:scenario -eq 'pull-failure')) {
-        $global:LASTEXITCODE = 17
-    }
-}
-function global:docker {
-    $command = 'docker ' + ($args -join ' ')
-    $global:commands.Add($command)
-    $global:LASTEXITCODE = 0
-    $failure = @{
-        'build-failure' = 'docker compose build*'
-        'composer-failure' = '*composer install*'
-        'inventory-failure' = '*php -r *'
-        'migration-failure' = '*artisan migrate --force'
-    }[$global:scenario]
-    if ($failure -and $command -like $failure) { $global:LASTEXITCODE = 17 }
-    if ($command -like 'docker compose ps*') {
-        'app'
-        if ($global:scenario -ne 'missing-worker') { 'checkout-recovery' }
-        if ($global:scenario -ne 'missing-notification-worker') { 'notification-worker' }
-    }
-}
-function global:Invoke-RestMethod {
-    $global:commands.Add('HTTP health')
-    if ($global:scenario -eq 'health-failure') { throw 'Injected unavailable API' }
-    @{ success = $true; data = @{ status = 'ok' } }
-}
-function global:Start-Sleep { }
-if ($Scenario -eq 'skip-pull') { & "$PSScriptRoot/scripts/update.ps1" -SkipPull }
-else { & "$PSScriptRoot/scripts/update.ps1" }
-$resultCode = $LASTEXITCODE
-ConvertTo-Json -InputObject @($global:commands) | Set-Content -LiteralPath "$PSScriptRoot/commands.json" -Encoding UTF8
-exit $resultCode
-'@
+$checkout = Join-Path $testRoot 'checkout'
+$origin = Join-Path $testRoot 'origin'
+$base = '5d6007c'
+$global:EcommerceUpdateTestCommands = [Collections.Generic.List[string]]::new()
+$global:EcommerceUpdateTestFailure = $false
+$global:EcommerceUpdateTestDocker = (Get-Command docker.exe -CommandType Application).Source
 
 function Assert-That {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw $Message }
 }
 
-$scenarios = @('success', 'skip-pull', 'dirty', 'diverged', 'fetch-failure', 'pull-failure', 'build-failure', 'composer-failure', 'inventory-failure', 'migration-failure', 'health-failure', 'missing-worker', 'missing-notification-worker')
-foreach ($scenario in $scenarios) {
-    $fixture = Join-Path $testRoot $scenario
-    New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts'), (Join-Path $fixture 'main-app/laravel') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts/update.ps1') -Destination (Join-Path $fixture 'scripts/update.ps1')
-    Set-Content -LiteralPath (Join-Path $fixture 'main-app/laravel/.env') -Value ''
-    Set-Content -LiteralPath (Join-Path $fixture 'harness.ps1') -Value $harness -Encoding UTF8
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $fixture 'harness.ps1') -Scenario $scenario 2>&1
-    $exitCode = $LASTEXITCODE
-    [string[]]$commands = Get-Content -Raw -LiteralPath (Join-Path $fixture 'commands.json') | ConvertFrom-Json
-    $log = $commands -join "`n"
-    $success = $scenario -in @('success', 'skip-pull')
-    Assert-That (($exitCode -eq 0) -eq $success) "${scenario}: wrong exit code $exitCode. Output: $output"
-
-    if ($success) {
-        $orderedSteps = @('docker compose stop', 'docker compose build app inventory-service', 'docker compose up -d --no-build --wait --wait-timeout 120 mysql inventory-db inventory-service', 'docker compose run --rm --no-deps -T app composer install --no-interaction --prefer-dist', 'docker compose run --rm --no-deps -T app php artisan config:clear', 'docker compose run --rm --no-deps -T app php -r *', 'docker compose run --rm --no-deps -T app php artisan migrate --force', 'docker compose up -d --no-build app checkout-recovery notification-worker', 'HTTP health', 'docker compose ps --status running --services', 'docker compose exec -T app php artisan schedule:list')
-        $previousIndex = -1
-        foreach ($step in $orderedSteps) {
-            $matching = @($commands | Where-Object { $_ -like $step })
-            Assert-That ($matching.Count -eq 1) "${scenario}: missing/duplicate step $step"
-            $index = [array]::IndexOf($commands, [string]$matching[0])
-            Assert-That ($index -gt $previousIndex) "${scenario}: out-of-order step $step"
-            $previousIndex = $index
-        }
-        if ($scenario -eq 'success') {
-            $stopIndex = [array]::IndexOf($commands, 'docker compose stop')
-            $pullIndex = [array]::IndexOf($commands, 'git pull --ff-only')
-            $buildIndex = [array]::IndexOf($commands, 'docker compose build app inventory-service')
-            Assert-That ($stopIndex -lt $pullIndex -and $pullIndex -lt $buildIndex) 'Pull must happen after stop and before build.'
-        } else { Assert-That (-not ($commands -like 'git *')) 'SkipPull must not fetch/pull or require a clean checkout.' }
-    } elseif ($scenario -in @('dirty', 'diverged', 'fetch-failure')) {
-        Assert-That (-not ($commands -contains 'docker compose stop')) "${scenario}: stopped services during preflight failure"
-    } elseif ($scenario -in @('pull-failure', 'build-failure', 'composer-failure', 'inventory-failure')) {
-        Assert-That (-not ($log -match 'artisan migrate --force')) "${scenario}: migrated after failure"
-        Assert-That (-not ($commands -contains 'docker compose up -d --no-build app checkout-recovery notification-worker')) "${scenario}: started application after failure"
-    } elseif ($scenario -eq 'migration-failure') {
-        Assert-That (-not ($commands -contains 'docker compose up -d --no-build app checkout-recovery notification-worker')) 'Started application after failed migration.'
-    } else {
-        Assert-That (-not ($log -match 'artisan schedule:list')) "${scenario}: continued after failed readiness"
+function docker {
+    if ('config' -in $args) {
+        & $global:EcommerceUpdateTestDocker @args
+        return
     }
-    Assert-That (-not ($log -match 'migrate:fresh|migrate:reset|db:seed|down --volumes|down -v')) "${scenario}: attempted database reset"
-    Write-Host "PASS $scenario"
+    $command = $args -join ' '
+    $global:EcommerceUpdateTestCommands.Add($command)
+    $global:LASTEXITCODE = 0
+    if ($global:EcommerceUpdateTestFailure -and $command -like '*artisan migrate --force') {
+        $global:LASTEXITCODE = 42
+    }
 }
-Write-Host "$($scenarios.Count) updater scenarios passed. Disposable fixtures: $testRoot"
+
+git clone --quiet --shared $projectRoot $origin
+Assert-That ($LASTEXITCODE -eq 0) 'Could not create test origin.'
+Copy-Item (Join-Path $projectRoot 'scripts/update.ps1'), (Join-Path $projectRoot 'scripts/post-merge') -Destination (Join-Path $origin 'scripts')
+
+Push-Location $origin
+try {
+    git add scripts/update.ps1 scripts/post-merge
+    git -c user.name='Update Test' -c user.email='test@example.invalid' commit -qm 'Test updater'
+    Assert-That ($LASTEXITCODE -eq 0) 'Could not commit test updater.'
+} finally {
+    Pop-Location
+}
+
+git clone --quiet $origin $checkout
+Assert-That ($LASTEXITCODE -eq 0) 'Could not create test checkout.'
+Push-Location $checkout
+try {
+    New-Item -ItemType File main-app/laravel/.env | Out-Null
+    $migrate = 'compose run --rm --no-deps -T app php artisan migrate --force'
+    $rabbit = 'compose run --rm --no-deps -T app php artisan rabbitmq:setup'
+    $expectedUp = 'compose up -d --no-deps --no-build --wait --wait-timeout 120 app checkout-recovery grafana notification-worker order-email-worker prometheus reverb'
+    $expectedInventory = 'compose up -d --no-deps --no-build --wait --wait-timeout 120 inventory-service'
+    $state = git rev-parse --path-format=absolute --git-path ecommerce-docker-revision
+    $head = git rev-parse HEAD
+
+    $global:EcommerceUpdateTestFailure = $true
+    & ./scripts/update.ps1 -SkipPull -FromCommit $base
+    Assert-That ($LASTEXITCODE -ne 0) 'Expected migration failure.'
+    Assert-That ($global:EcommerceUpdateTestCommands.Contains($migrate) -and -not $global:EcommerceUpdateTestCommands.Contains($expectedUp)) 'Started services after failed migration.'
+    Assert-That ((Get-Content -Raw -LiteralPath $state) -eq (git rev-parse $base)) 'Lost the pending update baseline.'
+    Write-Host 'PASS migration failure preserves the baseline and stops before startup'
+
+    $global:EcommerceUpdateTestFailure = $false
+    $global:EcommerceUpdateTestCommands.Clear()
+    & ./scripts/update.ps1 -SkipPull -EnablePullHook
+    Assert-That ($LASTEXITCODE -eq 0) 'Selective update retry failed.'
+    $steps = @(
+        'compose build inventory-service'
+        $expectedInventory
+        'compose stop app checkout-recovery notification-worker order-email-worker reverb'
+        'compose run --rm --no-deps -T -e COMPOSER_ALLOW_SUPERUSER=1 app composer install --no-interaction --prefer-dist'
+        'compose run --rm --no-deps -T app php artisan config:clear'
+        'compose run --rm --no-deps -T app php -r *'
+        $migrate
+        $rabbit
+        $expectedUp
+    )
+    $runtime = @($global:EcommerceUpdateTestCommands | Where-Object { $_ -like 'compose *' })
+    Assert-That ($runtime.Count -eq $steps.Count) "Unexpected Docker commands: $($runtime -join ', ')"
+    for ($i = 0; $i -lt $steps.Count; $i++) {
+        Assert-That ($runtime[$i] -like $steps[$i]) "Expected $($steps[$i]), got $($runtime[$i])."
+    }
+    Assert-That ((Get-Content -Raw -LiteralPath $state) -eq $head) 'Successful retry did not record the new baseline.'
+    Write-Host 'PASS only affected services update and no database or broker service restarts'
+
+    $global:EcommerceUpdateTestCommands.Clear()
+    & ./scripts/update.ps1 -SkipPull
+    Assert-That ($LASTEXITCODE -eq 0 -and $global:EcommerceUpdateTestCommands.Count -eq 0) 'An already applied update invoked Docker.'
+    Write-Host 'PASS repeat update is a no-op'
+
+    Push-Location $origin
+    try {
+        Add-Content -LiteralPath README.md -Value ''
+        git add README.md
+        git -c user.name='Update Test' -c user.email='test@example.invalid' commit -qm 'Documentation only'
+        Assert-That ($LASTEXITCODE -eq 0) 'Could not commit documentation fixture.'
+    } finally {
+        Pop-Location
+    }
+    git pull --ff-only
+    Assert-That ($LASTEXITCODE -eq 0) 'Fast-forward Git pull failed.'
+    Assert-That ((Get-Content -Raw -LiteralPath $state) -eq (git rev-parse HEAD)) 'Fast-forward did not run the real post-merge hook.'
+    Write-Host 'PASS git pull runs the opt-in hook on a fast-forward update'
+
+    $global:EcommerceUpdateTestCommands.Clear()
+    $provider = 'grafana/provisioning/dashboards/provider.yml'
+    Add-Content -LiteralPath $provider -Value '# Reload fixture'
+    git add $provider
+    git -c user.name='Update Test' -c user.email='test@example.invalid' commit -qm 'Change Grafana provider only'
+    Assert-That ($LASTEXITCODE -eq 0) 'Could not commit Grafana fixture.'
+    & ./scripts/update.ps1 -SkipPull
+    Assert-That ($LASTEXITCODE -eq 0) 'Grafana-only update failed.'
+    $runtime = @($global:EcommerceUpdateTestCommands | Where-Object { $_ -like 'compose *' })
+    Assert-That ($runtime.Count -eq 1 -and $runtime[0] -eq 'compose restart --no-deps grafana') 'Grafana-only change touched another service.'
+    Write-Host 'PASS Grafana provisioning-only change reloads only Grafana'
+} finally {
+    Pop-Location
+}

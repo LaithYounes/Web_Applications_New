@@ -18,7 +18,7 @@ cd Web_Applications_New
 docker compose version
 ```
 
-If you already completed setup and have `update.cmd`, open PowerShell in the project folder and run `.\update.cmd`. Run the first-time setup below only for a new installation. If your older clone does not have the updater yet, see [upgrading an existing local checkout](docs/checkout-recovery.md#upgrading-an-existing-local-checkout).
+If you already completed setup, follow [upgrading an existing local checkout](docs/checkout-recovery.md#upgrading-an-existing-local-checkout) to apply Git and Docker updates. Run the setup below for a new installation.
 
 ## 2. Set up the backend for the first time
 
@@ -156,7 +156,7 @@ A catalog image URL can use the host in Laravel's `APP_URL`. In the debug app, u
 ## After the first run
 
 - **Start the backend** from the project folder with `docker compose up -d --wait`.
-- **Get and apply backend updates** with `.\update.cmd`. It downloads the latest code, rebuilds the images, refreshes PHP dependencies, applies migrations, and restarts the application and recovery service. Docker Desktop must be running; preserve local code changes first. Existing data and local `.env` settings are kept. See the [updater details and first-use command for older clones](docs/checkout-recovery.md#upgrading-an-existing-local-checkout).
+- **Get and apply backend updates** with `.\update.cmd`. It pulls the latest code and uses the Git diff to build or reload affected services and run any needed initialization. For an older clone or an automatic update after each pull, see [upgrading an existing local checkout](docs/checkout-recovery.md#upgrading-an-existing-local-checkout).
 - **Stop the backend** with `docker compose stop`. Your demo data stays saved.
 - **If the API does not respond**, run `docker compose ps` and `docker compose logs --tail 50 app inventory-service`. If the API works from PowerShell, open `/api/v1/health` in the emulator's browser before checking the app code.
 - **If checkout returns `503`**, check the order list and cart before trying again. If it keeps happening, share the error and the output of `docker compose logs --tail 50 inventory-service` with the backend team.

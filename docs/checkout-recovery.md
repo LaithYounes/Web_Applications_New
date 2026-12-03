@@ -51,27 +51,29 @@ Monitor pending intent count and age together with recovery errors. A continuous
 
 ## Upgrading an existing local checkout
 
-After first-time setup, run this one command from PowerShell in the repository root, with Docker Desktop running:
+Open PowerShell in the existing clone, with Docker Desktop and the current Compose stack running. On the first upgrade to the selective updater, start from the commit currently installed in Docker. Save that revision before pulling `main` and opt in to local automatic updates.
 
 ```powershell
-.\update.cmd
+$before = git rev-parse HEAD
+git pull --ff-only origin main
+if ($LASTEXITCODE -eq 0) { .\update.cmd -SkipPull -FromCommit $before -EnablePullHook }
 ```
 
-For an older clone that does not have `update.cmd` yet, use this single line once to obtain and run the updater:
+On a local `main` that tracks `origin/main`, use this for subsequent updates.
 
 ```powershell
-docker compose stop; if ($LASTEXITCODE -eq 0) { git pull --ff-only; if ($LASTEXITCODE -eq 0) { .\update.cmd -SkipPull } }
+git pull --ff-only
 ```
 
-Preserve local work before updating. The regular updater refuses local modifications and unpublished/divergent commits before stopping services. The first-use line relies on Git's normal fast-forward checks; resolve local modifications before using it too. `-SkipPull` applies the code already downloaded, and is useful for retrying a failed installation without another pull.
+The one-time setup installs a local `post-merge` hook for the current branch. It preserves an existing hook or custom hooks directory. To combine a pull and update without the hook, use `.\update.cmd` after the first upgrade, or omit `-EnablePullHook` on the first run. If Docker fails after Git updates the code, fix the displayed error and run `.\update.cmd -SkipPull`. The updater records the installed Git revision in local Git metadata, so a retry still knows which services and jobs are pending even when the branch is already up to date.
 
-The updater stops services before changing application files, pulls with `--ff-only`, builds both images, starts the databases and inventory, refreshes the persistent Composer vendor volume, clears cached configuration, and waits for a real read-only inventory RPC. It then applies migrations before starting the application/recovery service, checks HTTP health and running services, and lists the schedule. Every failed native command stops the remaining steps and returns a nonzero exit code; fix the displayed error and rerun the same command. A failure before application startup leaves it stopped rather than serving a partially installed update.
+The updater compares the old and new Compose service definitions and checks which source paths changed. It rebuilds the inventory image when its source changes. Changes to Composer or migrations pause the affected PHP services while the updater installs dependencies into the shared vendor volume or applies `migrate --force`. It checks a read-only inventory RPC before running migrations and brings the selected services back up after the one-off jobs finish. Compose commands use explicit service names to avoid restarting dependencies. Database volumes, local `.env`, and application keys are kept.
 
-Inventory's replay support must be deployed before checkout recovery begins. Both new migrations must succeed before serving the updated application or starting its scheduler. `git pull` alone downloads files; the updater also installs their runtime/database changes. Database volumes, local `.env`, and application keys are kept, without reset or reseeding. This command updates an existing installation; use the README's first-time setup for a fresh clone.
+For the requirement 6 upgrade from `5d6007c`, this builds only `inventory-service`, applies the PHP dependencies and outbox migration, ensures the email queues exist, reloads the affected PHP processes, and starts Prometheus and Grafana. MySQL, PostgreSQL, RabbitMQ, and Nginx stay running.
 
 ## Verification
 
-The Windows updater has 12 isolated command-flow scenarios covering successful ordering, applying downloaded code, local modifications, divergent commits, fetch/pull/build/Composer/RPC/migration failures, HTTP readiness failure, and a missing recovery worker. Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/update.Tests.ps1`. These tests mock Git/Docker/HTTP and do not rebuild images or change application databases. The actual read-only inventory probe and HTTP health check were also verified through Windows PowerShell 5.1; the batch wrapper's failure exit code was checked from a path containing spaces.
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/update.Tests.ps1` to verify the selective update. The tests use disposable Git clones and real Compose configuration, with Docker runtime operations mocked. They exercise the requirement 6 upgrade, migration failure and retry, repeat execution, and a fast-forward pull through the installed hook.
 
 The Laravel regression suite, including checkout recovery and status history, passed with **62 tests and 527 assertions**. Run it using `docker compose exec -T app php artisan test --compact`; its test configuration uses in-memory SQLite and mocked RPCs.
 
