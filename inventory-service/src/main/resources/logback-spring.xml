@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+
+    <appender name="INVENTORY_TRACE" class="ch.qos.logback.core.FileAppender">
+        <file>${INVENTORY_TRACE_LOG:-${java.io.tmpdir}/ecommerce-inventory/inventory.log}</file>
+        <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+            <format>logstash</format>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <logger name="com.ecommerce.inventory.grpc.CorrelationIdServerInterceptor" level="INFO">
+        <appender-ref ref="INVENTORY_TRACE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

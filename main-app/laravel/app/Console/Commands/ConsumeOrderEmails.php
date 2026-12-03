@@ -133,18 +133,19 @@ class ConsumeOrderEmails extends Command
                                     "DLQ routing requested for order #{$payload['order_id']}.",
                                 );
                             } elseif ($action === 'ack') {
-    $message->ack();
+                                $message->ack();
 
-    Log::info('Order email task acknowledged', [
-        'message_id' => $messageId,
-        'order_id' => $payload['order_id'],
-        'action' => 'ack',
-    ]);
+                                Log::channel('order_email')->info('Order email task acknowledged', [
+                                    'correlation_id' => Str::isUuid($correlationId) ? $correlationId : null,
+                                    'message_id' => $messageId,
+                                    'order_id' => $payload['order_id'],
+                                    'action' => 'ack',
+                                ]);
 
-    $this->info(
-        "Email task acknowledged for order #{$payload['order_id']}.",
-    );
-} else {
+                                $this->info(
+                                    "Email task acknowledged for order #{$payload['order_id']}.",
+                                );
+                            } else {
                                 throw new RuntimeException(
                                     'Unknown email processing action.',
                                 );

@@ -30,7 +30,7 @@ class CorrelationId
 
         try {
             if ($this->isCheckoutRequest($request)) {
-                Log::channel('single')->info('checkout.request_started', [
+                Log::channel('checkout')->info('checkout.request_started', [
                     'correlation_id' => $correlationId,
                     'method' => $request->method(),
                     'path' => '/'.$request->decodedPath(),
@@ -57,7 +57,7 @@ class CorrelationId
             return;
         }
 
-        Log::channel('single')->info('checkout.request_completed', [
+        Log::channel('checkout')->info('checkout.request_completed', [
             'correlation_id' => $correlationId,
             'method' => $request->method(),
             'path' => '/'.$request->decodedPath(),

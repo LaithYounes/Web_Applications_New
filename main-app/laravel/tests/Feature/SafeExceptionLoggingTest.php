@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Services\OrderService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
@@ -16,25 +17,26 @@ use Tests\TestCase;
 
 class SafeExceptionLoggingTest extends TestCase
 {
-    private string $logPath;
+    private array $logPaths = [];
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->logPath = tempnam(sys_get_temp_dir(), 'checkout-exceptions-');
-        config([
-            'logging.default' => 'single',
-            'logging.channels.single.path' => $this->logPath,
-            'logging.channels.single.level' => 'debug',
-        ]);
-        Log::forgetChannel('single');
+        config(['logging.default' => 'single']);
+        foreach (['single', 'checkout', 'application_exceptions'] as $channel) {
+            $this->logPaths[$channel] = tempnam(sys_get_temp_dir(), "observability-{$channel}-");
+            config(["logging.channels.{$channel}.path" => $this->logPaths[$channel]]);
+            Log::forgetChannel($channel);
+        }
     }
 
     protected function tearDown(): void
     {
-        Log::forgetChannel('single');
-        unlink($this->logPath);
+        foreach ($this->logPaths as $channel => $path) {
+            Log::forgetChannel($channel);
+            unlink($path);
+        }
 
         parent::tearDown();
     }
@@ -61,12 +63,14 @@ class SafeExceptionLoggingTest extends TestCase
                 'errors' => null,
             ]);
 
-        $records = $this->readSafeRecords();
+        $records = $this->readSafeRecords('checkout');
+        $exceptions = $this->readSafeRecords('application_exceptions');
         $this->assertSame(
-            ['checkout.request_started', 'application.exception', 'checkout.request_completed'],
+            ['checkout.request_started', 'checkout.request_completed'],
             array_column($records, 'message'),
         );
-        foreach ($records as $record) {
+        $this->assertSame(['application.exception'], array_column($exceptions, 'message'));
+        foreach (array_merge($records, $exceptions) as $record) {
             $this->assertSame($correlationId, $record['context']['correlation_id']);
         }
 
@@ -76,8 +80,41 @@ class SafeExceptionLoggingTest extends TestCase
             'line' => $exception->getLine(),
             'route' => 'api/v1/orders',
             'correlation_id' => $correlationId,
-        ], $records[1]['context']);
-        $this->assertSame(500, $records[2]['context']['status']);
+        ], $exceptions[0]['context']);
+        $this->assertSame(500, $records[1]['context']['status']);
+        $this->assertSame([], $this->readSafeRecords('single'));
+    }
+
+    public function test_successful_and_unauthenticated_checkouts_use_the_dedicated_file(): void
+    {
+        $successId = (string) Str::uuid();
+        $rejectedId = (string) Str::uuid();
+        $order = (new Order(['total_amount' => '19.00']))->setRelation('items', collect());
+        $this->mock(OrderService::class, function (MockInterface $mock) use ($order): void {
+            $mock->shouldReceive('createOrder')->once()->andReturn($order);
+        });
+
+        $this->postJson('/api/v1/orders', [], ['X-Correlation-ID' => $rejectedId])
+            ->assertUnauthorized()
+            ->assertHeader('X-Correlation-ID', $rejectedId);
+        $this->actingAs(User::factory()->make(['role' => 'customer']), 'api')
+            ->postJson('/api/v1/orders', [], ['X-Correlation-ID' => $successId])
+            ->assertCreated()
+            ->assertHeader('X-Correlation-ID', $successId);
+
+        $records = $this->readSafeRecords('checkout');
+        $this->assertSame([
+            'checkout.request_started', 'checkout.request_completed',
+            'checkout.request_started', 'checkout.request_completed',
+        ], array_column($records, 'message'));
+        $this->assertSame(
+            [$rejectedId, $rejectedId, $successId, $successId],
+            array_column(array_column($records, 'context'), 'correlation_id'),
+        );
+        $this->assertSame(401, $records[1]['context']['status']);
+        $this->assertSame(201, $records[3]['context']['status']);
+        $this->assertSame([], $this->readSafeRecords('application_exceptions'));
+        $this->assertSame([], $this->readSafeRecords('single'));
     }
 
     public function test_email_publisher_failure_uses_safe_json_and_console_output(): void
@@ -90,7 +127,7 @@ class SafeExceptionLoggingTest extends TestCase
         $this->assertStringContainsString('Order email publishing stopped due to an internal error.', $output);
         $this->assertNoSecrets($output);
 
-        $records = $this->readSafeRecords();
+        $records = $this->readSafeRecords('application_exceptions');
         $this->assertSame(['application.exception'], array_column($records, 'message'));
         $this->assertEquals([
             'exception_type' => QueryException::class,
@@ -98,6 +135,8 @@ class SafeExceptionLoggingTest extends TestCase
             'line' => $exception->getLine(),
             'operation' => 'orders:publish-emails',
         ], $records[0]['context']);
+        $this->assertSame([], $this->readSafeRecords('checkout'));
+        $this->assertSame([], $this->readSafeRecords('single'));
     }
 
     private function queryException(): QueryException
@@ -110,14 +149,15 @@ class SafeExceptionLoggingTest extends TestCase
         );
     }
 
-    private function readSafeRecords(): array
+    private function readSafeRecords(string $channel): array
     {
-        $log = file_get_contents($this->logPath);
+        $path = $this->logPaths[$channel];
+        $log = file_get_contents($path);
         $this->assertNoSecrets($log);
 
         return array_map(
             static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR),
-            file($this->logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES),
+            file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES),
         );
     }
 

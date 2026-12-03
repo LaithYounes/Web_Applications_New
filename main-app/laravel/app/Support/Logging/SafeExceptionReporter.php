@@ -28,6 +28,6 @@ class SafeExceptionReporter
             $context['correlation_id'] = $correlationId;
         }
 
-        Log::channel('single')->error('application.exception', $context);
+        Log::channel('application_exceptions')->error('application.exception', $context);
     }
 }

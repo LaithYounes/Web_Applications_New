@@ -167,6 +167,10 @@ services:
       DB_URL: jdbc:postgresql://inventory-db:5432/ecommerce_inventory
       DB_USERNAME: inventory_user
       DB_PASSWORD: inventory_dev_password
+      INVENTORY_TRACE_LOG: /var/log/ecommerce-observability/inventory.log
+
+    volumes:
+      - ./main-app/laravel/storage/logs/observability:/var/log/ecommerce-observability
 
     ports:
       - "127.0.0.1:9090:9090"

@@ -43,11 +43,30 @@
 
 اختبارات التسجيل الآمن استخدمت قيماً حسّاسة وهمية في خطأ طلب شراء وأمر خلفي. قرأت الاختبارات سجلات JSON ومخرجات الأمر وتأكدت من غياب القيم واستمرار الربط بمعرّف الطلب. مرّ ١٩ اختبار Laravel بـ٢١١ تحققاً.
 
+## ملفات التتبّع للعرض
+
+مع إعداد Compose، بتظهر ملفات التتبّع التالية داخل `main-app/laravel/storage/logs/observability/`. كل سطر فيها سجل JSON مستقل. الملف بيتعبّى عند وصول أول حدث من نوعه.
+
+| الملف | شو بتلاقي فيه |
+| --- | --- |
+| `checkout.log` | بداية طلب الشراء ونهايته مع كود HTTP من قناة Laravel `checkout`. |
+| `inventory.log` | أحداث استقبال gRPC من `CorrelationIdServerInterceptor` مع الحقلين `rpc_method` و`correlation_id`. بيربط Compose مجلّد الملفات بحاوية المخزون. |
+| `order-email.log` | إقرار عامل الإيميل بمعالجة الرسالة مع معرّف الطلب ومعرّف التتبّع. |
+| `exceptions.log` | الاستثناءات الآمنة من `SafeExceptionReporter` مع المعرّف إذا كان متوفراً. |
+
+بعد تنفيذ طلب تجريبي، انسخ قيمة `X-Correlation-ID` من الرد وابحث عنها في الملفات الأربعة من PowerShell.
+
+```powershell
+$id = 'ضع-معرف-الطلب-هنا'
+Get-ChildItem .\main-app\laravel\storage\logs\observability\*.log |
+    Select-String -SimpleMatch -Pattern $id
+```
+
 ## إعادة العرض
 
 1. استخدم بيئة Docker مخصصة للعرض. بعد تشغيل RabbitMQ نفّذ `docker compose exec -T app php artisan rabbitmq:setup` لإنشاء الطوابير وسياساتها.
 2. افتح **Dashboards → Ecommerce → Ecommerce Observability** في Grafana. أرسل طلبات متزامنة إلى `GET /api/v1/products?per_page=5` واعرض عدّادات النسخ وزمن الاستجابة.
-3. اعمل طلب شراء واحد بحساب تجريبي واحتفظ بترويسة الرد `X-Correlation-ID`. ابحث عن نفس القيمة في `storage/logs/laravel.log` للتطبيق والعامل، وفي `docker compose logs inventory-service` للمخزون.
+3. اعمل طلب شراء واحد بحساب تجريبي واحتفظ بترويسة الرد `X-Correlation-ID`. ابحث عن نفس القيمة في `checkout.log` و`inventory.log` و`order-email.log` مثل المثال أعلاه. في اختبار استثناء، ابحث عن المعرّف كمان في `exceptions.log`.
 4. لإثبات الطابور، أوقف `order-email-worker` في بيئة العرض، أنشئ ١٢ طلباً، ثم شغّل `php artisan orders:publish-emails` من حاوية التطبيق عند الحاجة. افتح **Alerts** في Prometheus وانتظر دقيقتين بعد تجاوز الحد.
 5. لإثبات ارتفاع الأخطاء، أوقف `inventory-service` وكرّر طلب تفاصيل منتج موجود، ثم أعد تشغيل المخزون بعد ظهور التنبيه. لإثبات توقّف Laravel، أوقف `app` في بيئة العرض فقط، انتظر `LaravelServiceDown`، ثم أعد تشغيله.
 

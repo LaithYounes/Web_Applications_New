@@ -42,11 +42,10 @@ public class CorrelationIdServerInterceptor implements ServerInterceptor {
             correlationId = UUID.randomUUID().toString();
         }
 
-        log.info(
-                "Received gRPC request: method={}, correlation_id={}",
-                call.getMethodDescriptor().getFullMethodName(),
-                correlationId
-        );
+        log.atInfo()
+                .addKeyValue("rpc_method", call.getMethodDescriptor().getFullMethodName())
+                .addKeyValue("correlation_id", correlationId)
+                .log("Received gRPC request");
 
         Context context = Context.current()
                 .withValue(CORRELATION_ID, correlationId);

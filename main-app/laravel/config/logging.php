@@ -67,6 +67,27 @@ return [
             'formatter' => JsonFormatter::class,
         ],
 
+        'checkout' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/observability/checkout.log'),
+            'formatter' => JsonFormatter::class,
+            'locking' => true,
+        ],
+
+        'order_email' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/observability/order-email.log'),
+            'formatter' => JsonFormatter::class,
+            'locking' => true,
+        ],
+
+        'application_exceptions' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/observability/exceptions.log'),
+            'formatter' => JsonFormatter::class,
+            'locking' => true,
+        ],
+
         'daily' => [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
