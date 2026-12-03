@@ -29,6 +29,14 @@ class CorrelationId
         ]);
 
         try {
+            if ($this->isCheckoutRequest($request)) {
+                Log::channel('single')->info('checkout.request_started', [
+                    'correlation_id' => $correlationId,
+                    'method' => $request->method(),
+                    'path' => '/'.$request->decodedPath(),
+                ]);
+            }
+
             $response = $next($request);
 
             // Return the ID to the client.
@@ -39,5 +47,27 @@ class CorrelationId
             // Prevent context from leaking into another request.
             Log::withoutContext();
         }
+    }
+
+    public function terminate(Request $request, Response $response): void
+    {
+        $correlationId = $request->attributes->get('correlation_id');
+
+        if (! $this->isCheckoutRequest($request) || ! is_string($correlationId)) {
+            return;
+        }
+
+        Log::channel('single')->info('checkout.request_completed', [
+            'correlation_id' => $correlationId,
+            'method' => $request->method(),
+            'path' => '/'.$request->decodedPath(),
+            'status' => $response->getStatusCode(),
+        ]);
+    }
+
+    private function isCheckoutRequest(Request $request): bool
+    {
+        return $request->isMethod('POST')
+            && $request->is('api/v1/orders', 'api/browser/orders');
     }
 }

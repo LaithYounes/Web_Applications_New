@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Modules\Notifications\Services\OrderEmailProcessor;
 use App\Modules\Notifications\Services\RabbitMqPublisher;
+use App\Support\Logging\SafeExceptionReporter;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -24,6 +25,7 @@ class ConsumeOrderEmails extends Command
     public function handle(
         OrderEmailProcessor $processor,
         RabbitMqPublisher $publisher,
+        SafeExceptionReporter $reporter,
     ): int {
         pcntl_async_signals(true);
 
@@ -33,6 +35,7 @@ class ConsumeOrderEmails extends Command
         });
 
         $stop = false;
+        $reportedTaskFailure = null;
 
         $this->trap([SIGINT, SIGTERM], static function () use (&$stop): void {
             $stop = true;
@@ -65,7 +68,10 @@ class ConsumeOrderEmails extends Command
                     callback: function (AMQPMessage $message) use (
                         $processor,
                         $publisher,
+                        $reporter,
+                        &$reportedTaskFailure,
                     ): void {
+                        $correlationId = null;
                         pcntl_alarm(120);
 
                         try {
@@ -92,7 +98,7 @@ class ConsumeOrderEmails extends Command
                                     : (string) Str::uuid();
 
                                 Log::withContext([
-                                    'correlation_id' => $correlationId,
+                                    'correlation_id' => Str::isUuid($correlationId) ? $correlationId : null,
                                 ]);
 
                                 $action = $processor->process(
@@ -144,11 +150,11 @@ class ConsumeOrderEmails extends Command
                                 );
                             }
                         } catch (Throwable $exception) {
-                            throw new RuntimeException(
-                                'Email task interrupted: '.$exception->getMessage(),
-                                0,
-                                $exception,
-                            );
+                            $reporter->report($exception, $this->getName(), $correlationId);
+
+                            // Keep message processing failures distinct from an idle consumer timeout.
+                            $reportedTaskFailure = new RuntimeException('Email task interrupted.', 0, $exception);
+                            throw $reportedTaskFailure;
                         } finally {
                             Log::withoutContext();
                             pcntl_alarm(0);
@@ -173,7 +179,11 @@ class ConsumeOrderEmails extends Command
 
             return self::SUCCESS;
         } catch (Throwable $exception) {
-           $this->error('Email worker stopped due to an internal error.');
+            if ($exception !== $reportedTaskFailure) {
+                $reporter->report($exception, $this->getName());
+            }
+
+            $this->error('Email worker stopped due to an internal error.');
 
             return self::FAILURE;
         }

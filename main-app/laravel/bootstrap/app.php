@@ -16,6 +16,7 @@ use App\Modules\Inventory\Exceptions\InventoryRejectedException;
 use App\Modules\Inventory\Exceptions\InventoryServiceException;
 use App\Http\Middleware\CorrelationId;
 use App\Http\Middleware\PrometheusMetricsMiddleware;
+use App\Support\Logging\SafeExceptionReporter;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -54,6 +55,9 @@ return Application::configure(basePath: dirname(__DIR__))
 })
 
 ->withExceptions(function (Exceptions $exceptions): void {
+    $exceptions->report(function (\Throwable $exception): void {
+        app(SafeExceptionReporter::class)->report($exception);
+    })->stop();
 
     $exceptions->shouldRenderJsonWhen(
         fn (Request $request, \Throwable $exception) =>
@@ -132,16 +136,6 @@ return Application::configure(basePath: dirname(__DIR__))
         if (!$request->is('api/*')) {
             return null;
         }
-
-        \Illuminate\Support\Facades\Log::error(
-            'API Unhandled Exception',
-            [
-                'exception' => $exception::class,
-                'message' => $exception->getMessage(),
-                'file' => $exception->getFile(),
-                'line' => $exception->getLine(),
-            ]
-        );
 
         return ApiErrorResponse::make(500, 'An unexpected server error occurred.');
     });

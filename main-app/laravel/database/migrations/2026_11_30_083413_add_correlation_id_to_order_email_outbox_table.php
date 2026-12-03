@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasColumn('order_email_outbox', 'correlation_id')) {
+            return;
+        }
+
         Schema::table('order_email_outbox', function (Blueprint $table) {
             $table->uuid('correlation_id')->nullable();
         });

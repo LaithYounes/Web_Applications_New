@@ -1,0 +1,251 @@
+{
+  "uid": "ecommerce-observability",
+  "title": "Ecommerce Observability",
+  "tags": [
+    "ecommerce",
+    "observability"
+  ],
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP requests by Laravel replica",
+      "description": "Estimated number of requests handled by each replica during the selected time range.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (replica) (increase(laravel_http_requests_total{job=\"laravel\"}[$__range])) or (0 * max by (replica) (up{job=\"laravel\"} == 1))",
+          "legendFormat": "{{replica}}",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP response time (p95)",
+      "description": "Estimated 95th-percentile response time across all Laravel replicas.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: ms",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          },
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(laravel_http_request_duration_seconds_bucket{job=\"laravel\"}[$__rate_interval])))",
+          "legendFormat": "p95",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "HTTP errors by status class",
+      "description": "Responses per second, grouped into client errors (4xx) and server errors (5xx).",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: responses/s",
+          "min": 0,
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(rate(laravel_http_errors_total{job=\"laravel\",status=~\"4..\"}[$__rate_interval])) or (0 * sum(rate(laravel_http_requests_total{job=\"laravel\"}[$__rate_interval])))",
+          "legendFormat": "4xx",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          },
+          "refId": "B",
+          "expr": "sum(rate(laravel_http_errors_total{job=\"laravel\",status=~\"5..\"}[$__rate_interval])) or (0 * sum(rate(laravel_http_requests_total{job=\"laravel\"}[$__rate_interval])))",
+          "legendFormat": "5xx",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Waiting order email messages",
+      "description": "Messages ready for delivery in the orders.email queue.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecommerce-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "ecommerce-prometheus"
+          },
+          "refId": "A",
+          "expr": "rabbitmq_detailed_queue_messages_ready{job=\"rabbitmq-queues\",vhost=\"ecommerce\",queue=\"orders.email\"}",
+          "legendFormat": "{{queue}}",
+          "instant": false,
+          "range": true
+        }
+      ]
+    }
+  ]
+}

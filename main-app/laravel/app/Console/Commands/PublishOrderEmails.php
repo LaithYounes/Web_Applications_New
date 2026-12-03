@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Modules\Notifications\Services\RabbitMqPublisher;
+use App\Support\Logging\SafeExceptionReporter;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -13,15 +14,15 @@ class PublishOrderEmails extends Command
 
     protected $description = 'Publish up to 20 pending order emails to RabbitMQ';
 
-    public function handle(RabbitMqPublisher $publisher): int
+    public function handle(RabbitMqPublisher $publisher, SafeExceptionReporter $reporter): int
     {
-        $database = DB::connection();
         $published = 0;
 
         for ($i = 0; $i < 20; $i++) {
             try {
+                $database = DB::connection();
                 $result = $database->transaction(
-                    function () use ($database, $publisher): string {
+                    function () use ($database, $publisher, $reporter): string {
                         $entry = $database->table('order_email_outbox')
                             ->useWritePdo()
                             ->whereNull('published_at')
@@ -55,22 +56,18 @@ class PublishOrderEmails extends Command
 
                             );
                         } catch (Throwable $exception) {
+                            $reporter->report($exception, $this->getName(), $entry->correlation_id);
+
                             $database->table('order_email_outbox')
                                 ->where('id', $entry->id)
                                 ->update([
                                     'publish_attempts' => $attempts,
                                     'next_publish_at' => now()->addSeconds(30),
-                                    'last_publish_error' => mb_substr(
-                                        $exception->getMessage(),
-                                        0,
-                                        2000,
-                                    ),
+                                    'last_publish_error' => 'Email publishing failed.',
                                     'updated_at' => now(),
                                 ]);
 
-                            $this->warn(
-                                "Publishing deferred for order #{$entry->order_id}.",
-                            );
+                            $this->warn('Order email publishing deferred.');
 
                             return 'failed';
                         }
@@ -89,7 +86,8 @@ class PublishOrderEmails extends Command
                     },
                 );
             } catch (Throwable $exception) {
-                $this->error($exception->getMessage());
+                $reporter->report($exception, $this->getName());
+                $this->error('Order email publishing stopped due to an internal error.');
 
                 return self::FAILURE;
             }

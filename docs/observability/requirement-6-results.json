@@ -1,0 +1,167 @@
+{
+  "project": "ecommerce-platform-2026",
+  "scope": "isolated Docker Compose",
+  "started_at": "2026-12-03T01:46:34+03:00",
+  "startup": {
+    "observed_at": "2026-12-03T01:46:38+03:00",
+    "targets": {
+      "app-1": "up",
+      "app-2": "up",
+      "app-3": "up",
+      "rabbitmq": "up",
+      "rabbitmq-queues": "up"
+    },
+    "grafana_dashboard_provisioned": true,
+    "panel_titles": [
+      "HTTP requests by Laravel replica",
+      "HTTP response time (p95)",
+      "HTTP errors by status class",
+      "Waiting order email messages"
+    ],
+    "fresh_mysql_migration_passed": true
+  },
+  "checkout_trace": {
+    "observed_at": "2026-12-03T01:47:06+03:00",
+    "order_id": 1,
+    "correlation_id": "d1e01806-222e-4834-b402-a32a18aeaef5",
+    "laravel_and_worker": [
+      {
+        "event": "checkout.request_started",
+        "timestamp": "2026-12-02T22:46:57.113388+00:00",
+        "context": {
+          "correlation_id": "d1e01806-222e-4834-b402-a32a18aeaef5",
+          "method": "POST",
+          "path": "/api/v1/orders"
+        }
+      },
+      {
+        "event": "checkout.request_completed",
+        "timestamp": "2026-12-02T22:47:00.043624+00:00",
+        "context": {
+          "correlation_id": "d1e01806-222e-4834-b402-a32a18aeaef5",
+          "method": "POST",
+          "path": "/api/v1/orders",
+          "status": 201
+        }
+      },
+      {
+        "event": "Order email task acknowledged",
+        "timestamp": "2026-12-02T22:47:03.176226+00:00",
+        "context": {
+          "correlation_id": "d1e01806-222e-4834-b402-a32a18aeaef5",
+          "order_id": 1,
+          "action": "ack"
+        }
+      }
+    ],
+    "inventory": {
+      "event": "Received gRPC request: method=inventory.InventoryService/ReserveStock, correlation_id=d1e01806-222e-4834-b402-a32a18aeaef5",
+      "timestamp": "2026-12-02T22:46:57.941470395Z"
+    },
+    "mailpit_messages": 1
+  },
+  "load_dashboard": {
+    "observed_at": "2026-12-03T01:48:06+03:00",
+    "http_status_counts": {
+      "200": 115
+    },
+    "successful_products_by_replica_during_load": {
+      "app-1": 31,
+      "app-2": 26,
+      "app-3": 31
+    },
+    "p95_ms": 98.5,
+    "queue_ready_messages": 12,
+    "screenshot": true
+  },
+  "queue_and_error_alerts": {
+    "observed_at": "2026-12-03T01:54:12+03:00",
+    "queue_alert": {
+      "name": "RabbitMQQueueBacklog",
+      "state": "firing",
+      "query": "rabbitmq_detailed_queue_messages_ready{queue=\"orders.email\",vhost=\"ecommerce\"} > 10",
+      "hold_seconds": 120,
+      "alerts": [
+        {
+          "state": "firing",
+          "labels": {
+            "alertname": "RabbitMQQueueBacklog",
+            "instance": "rabbitmq:15692",
+            "job": "rabbitmq-queues",
+            "queue": "orders.email",
+            "severity": "warning",
+            "vhost": "ecommerce"
+          },
+          "activeAt": "2026-12-02T22:47:22.755135851Z",
+          "value": "1.2e+01"
+        }
+      ]
+    },
+    "error_alert": {
+      "name": "LaravelHighErrorRate",
+      "state": "firing",
+      "query": "(sum(rate(laravel_http_errors_total[5m])) / clamp_min(sum(rate(laravel_http_requests_total[5m])), 0.000000001)) > 0.05",
+      "hold_seconds": 120,
+      "alerts": [
+        {
+          "state": "firing",
+          "labels": {
+            "alertname": "LaravelHighErrorRate",
+            "severity": "warning"
+          },
+          "activeAt": "2026-12-02T22:48:53.101796654Z",
+          "value": "1e+00"
+        }
+      ]
+    },
+    "ready_messages": 12,
+    "error_ratio": 1.0,
+    "http_status_counts_after_inventory_stop": {
+      "503": 156
+    },
+    "request_path": "Direct HTTP requests to Laravel replicas within the isolated Docker network",
+    "screenshot": true
+  },
+  "service_down_alert": {
+    "observed_at": "2026-12-03T01:57:12+03:00",
+    "alert": {
+      "name": "LaravelServiceDown",
+      "state": "firing",
+      "query": "(sum(up{job=\"laravel\"}) == 0) or absent(up{job=\"laravel\"})",
+      "hold_seconds": 30,
+      "alerts": [
+        {
+          "state": "firing",
+          "labels": {
+            "alertname": "LaravelServiceDown",
+            "severity": "critical"
+          },
+          "activeAt": "2026-12-02T22:56:33.341053509Z",
+          "value": "0e+00"
+        }
+      ]
+    },
+    "replica_health": {
+      "app-1": "down",
+      "app-2": "down",
+      "app-3": "down",
+      "rabbitmq": "up",
+      "rabbitmq-queues": "up"
+    },
+    "screenshot": true
+  },
+  "recovery": {
+    "observed_at": "2026-12-03T01:57:29+03:00",
+    "targets": {
+      "app-1": "up",
+      "app-2": "up",
+      "app-3": "up",
+      "rabbitmq": "up",
+      "rabbitmq-queues": "up"
+    },
+    "queue_depth": 0,
+    "mailpit_messages": 13,
+    "queue_alert": "inactive",
+    "service_alert": "inactive"
+  }
+}

@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
 
             $table->uuid('message_id')->unique();
-            $table->uuid('correlation_id')->nullable();
+
             $table->foreignId('event_id')
                 ->unique()
                 ->constrained('order_status_histories')
